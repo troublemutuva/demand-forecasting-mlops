@@ -158,7 +158,7 @@ resource "aws_iam_role" "github" {
       Action    = "sts:AssumeRoleWithWebIdentity"
       Condition = {
         StringEquals = { "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com" }
-        StringLike   = { "token.actions.githubusercontent.com:sub" = "repo:${var.github_repo}:*" }
+                StringLike   = { "token.actions.githubusercontent.com:sub" = "repo:troublemutuva@139777288/demand-forecasting-mlops@1482453855:*" }
       }
     }]
   })
