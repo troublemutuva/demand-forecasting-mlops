@@ -1,0 +1,27 @@
+groups:
+  - name: ibl-mlops
+    rules:
+      - alert: DataDriftHigh
+        expr: max(ibl_feature_drift_psi) > 0.25
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "Input data drift (PSI > 0.25) - consider retraining the demand model"
+      - alert: ApiErrorRateHigh
+        expr: sum(rate(ibl_http_requests_total{status=~"5.."}[5m])) > 0.05
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "5xx error rate above 0.05 req/s"
+      - alert: ApiLatencyP95High
+        expr: histogram_quantile(0.95, sum(rate(ibl_http_request_duration_seconds_bucket[5m])) by (le)) > 0.5
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "p95 latency above 500ms"
+      - alert: ApiDown
+        expr: up{job="ibl-forecast-api"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Forecast API is down"

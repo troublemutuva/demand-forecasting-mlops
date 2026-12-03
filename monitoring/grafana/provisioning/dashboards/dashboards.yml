@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: ibl
+    folder: Demand Forecasting MLOps
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

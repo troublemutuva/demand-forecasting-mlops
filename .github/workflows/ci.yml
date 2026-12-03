@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-train:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check .
+      - name: Unit + API tests
+        run: pytest --cov=ibl_forecast --cov-report=term-missing --cov-fail-under=85
+      - name: Train model (quality gate - fails if MAPE > MAX_MAPE)
+        env:
+          PYTHONPATH: src
+          MODEL_VERSION: ${{ github.sha }}
+          MAX_MAPE: "0.15"
+        run: python -m ibl_forecast.train
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model-${{ github.sha }}
+          path: models/
+          retention-days: 14
+
+  docker-smoke-test:
+    needs: test-and-train
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ibl-forecast:ci
+          build-args: |
+            MODEL_VERSION=${{ github.sha }}
+            GITHUB_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Run container and smoke test
+        run: |
+          docker run -d --name api -p 8000:8000 ibl-forecast:ci
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8000/health && break || sleep 2
+          done
+          curl -sf http://localhost:8000/health
+          curl -sf -X POST http://localhost:8000/predict -H 'Content-Type: application/json' \
+            -d '{"category":"Canned Tuna","region":"Port Louis","week_of_year":51,"tourism_index":90,"price_mur":85,"promo":0,"lag_1":1500,"lag_4":1400}'
+          curl -sf http://localhost:8000/metrics | grep -q ibl_predictions_total
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs api
