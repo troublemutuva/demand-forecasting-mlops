@@ -27,6 +27,7 @@ from .config import (
     TARGET,
 )
 from .data import generate_data
+from .dataset import load_csv, resolve_data_path
 from .monitoring import make_reference
 
 
@@ -72,9 +73,14 @@ def _log_mlflow(params: dict, metrics: dict, model_dir) -> None:
 
 
 def run(
-    model_dir=MODEL_DIR, n_weeks: int = 156, test_weeks: int = 26, max_mape: float = MAX_MAPE
+    model_dir=MODEL_DIR,
+    n_weeks: int = 156,
+    test_weeks: int = 26,
+    max_mape: float = MAX_MAPE,
+    data_path=None,
 ) -> dict:
-    df = generate_data(n_weeks=n_weeks)
+    source = resolve_data_path(data_path)
+    df = load_csv(source) if source else generate_data(n_weeks=n_weeks)
     cutoff = df["date"].max() - np.timedelta64(7 * test_weeks, "D")
     train_df, test_df = df[df["date"] <= cutoff], df[df["date"] > cutoff]
 
@@ -91,6 +97,8 @@ def run(
         "package_version": __version__,
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "git_sha": os.getenv("GITHUB_SHA", "local"),
+        "data_source": str(source) if source else "synthetic",
+        "n_rows": int(len(df)),
         "n_train_rows": int(len(train_df)),
         "n_test_rows": int(len(test_df)),
         "metrics": metrics,

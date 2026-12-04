@@ -5,6 +5,9 @@ from fastapi.testclient import TestClient
 
 from ibl_forecast import train
 
+# Tests always use synthetic data, even if a real data/sales.csv exists locally.
+os.environ["DATA_PATH"] = "synthetic"
+
 
 @pytest.fixture(scope="session")
 def model_dir(tmp_path_factory):

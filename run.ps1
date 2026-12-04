@@ -1,5 +1,5 @@
-# Windows helper (PowerShell). Usage:  .\run.ps1 check | run | up | down | traffic | drift
-param([Parameter(Position=0)][string]$Task = "check")
+# Windows helper (PowerShell). Usage:  .\run.ps1 check | run | up | down | traffic | drift | sample | validate [file]
+param([Parameter(Position=0)][string]$Task = "check", [Parameter(Position=1)][string]$Path = "")
 $ErrorActionPreference = "Stop"
 $env:PYTHONPATH = "src"
 function Run($cmd) { Write-Host ">> $cmd" -ForegroundColor Cyan; Invoke-Expression $cmd; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
@@ -11,5 +11,7 @@ switch ($Task) {
   "down"    { Run "docker compose down" }
   "traffic" { Run "python scripts/simulate_traffic.py --n 300" }
   "drift"   { Run "python scripts/simulate_traffic.py --n 300 --drift" }
+  "sample"  { Run "python -m ibl_forecast.dataset sample data/sample_sales.csv" }
+  "validate" { if (-not $Path) { $Path = "data/sales.csv" }; Run "python -m ibl_forecast.dataset validate $Path" }
   default   { Write-Host "Unknown task: $Task" }
 }

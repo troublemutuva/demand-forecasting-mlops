@@ -26,18 +26,6 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Debug OIDC identity (temporary)
-        run: |
-          python3 - <<'PY'
-          import os, json, base64, urllib.request
-          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=sts.amazonaws.com"
-          req = urllib.request.Request(url, headers={"Authorization": "bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
-          part = json.load(urllib.request.urlopen(req))["value"].split(".")[1]
-          part += "=" * (-len(part) % 4)
-          claims = json.loads(base64.urlsafe_b64decode(part))
-          print({k: claims.get(k) for k in ("sub", "aud", "repository", "ref", "event_name")})
-          PY
-
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::187981001447:role/demand-forecasting-mlops-github-actions
@@ -45,6 +33,12 @@ jobs:
 
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Fetch latest training data from S3 (optional)
+        run: |
+          mkdir -p data
+          aws s3 cp "s3://$ARTIFACT_BUCKET/data/sales.csv" data/sales.csv \
+            || echo "No data file in S3 - the image will train on synthetic data"
 
       - name: Build and push image
         id: build

@@ -54,6 +54,30 @@ curl -X POST localhost:8000/predict -H 'Content-Type: application/json' -d '{
   "price_mur":85,"promo":0,"lag_1":1500,"lag_4":1400}'
 ```
 
+## Web form (Gradio)
+Open `http://<server>:8000/` (redirects to `/ui`): pick a category and region, enter the inputs and
+press **Predict**. The form runs inside the same API container, so every prediction also feeds the
+Prometheus/Grafana metrics and the drift monitor. The raw API docs stay at `/docs`.
+
+## Training data and retraining
+Without a data file the model trains on synthetic data. To use real data, upload a CSV to S3:
+
+```powershell
+.\run.ps1 sample                      # writes data/sample_sales.csv (example format)
+.\run.ps1 validate data\sales.csv     # check your own file first
+aws s3 cp data\sales.csv s3://<artifact_bucket>/data/sales.csv
+```
+
+Required columns: `date, category, region, units, price_mur`. Optional: `promo` (0/1), `tourism_index`,
+`lag_1`, `lag_4` (calculated when missing). Calendar features are derived from `date`. At least
+200 rows over 40 weeks are needed, and categories/regions must match the lists in `config.py`.
+
+`.github/workflows/retrain.yml` runs every Monday (or manually: Actions -> Retrain model -> Run workflow).
+It downloads `data/sales.csv` from S3, validates it, trains with the MAPE gate, shows the metrics and data
+source in the run summary, then starts CD. CD downloads the same file so the Docker build trains on it, and
+`/model/info` reports which data source the live model used. Run it when the `DataDriftHigh` alert fires.
+Data files are git-ignored, so confidential data never reaches GitHub.
+
 ## Metrics exposed (`/metrics`)
 `ibl_http_requests_total`, `ibl_http_request_duration_seconds`, `ibl_predictions_total`,
 `ibl_predicted_units`, `ibl_feature_drift_psi`, `ibl_model_info`, `ibl_model_mape`.

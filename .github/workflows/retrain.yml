@@ -1,0 +1,73 @@
+name: Retrain model
+
+# Retrains weekly (Mondays 02:00 UTC) or on demand, applies the MAPE quality gate,
+# then triggers CD so the new model is rebuilt into the image and deployed.
+on:
+  schedule:
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  id-token: write  # OIDC -> AWS, to read the training data from S3
+  contents: read
+  actions: write   # needed to start the CD workflow
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::187981001447:role/demand-forecasting-mlops-github-actions
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Download latest training data from S3 (falls back to synthetic data)
+        run: |
+          mkdir -p data
+          if aws s3 cp "s3://${{ vars.ARTIFACT_BUCKET }}/data/sales.csv" data/sales.csv; then
+            python -m ibl_forecast.dataset validate data/sales.csv
+          else
+            echo "No data/sales.csv in S3 - training on synthetic data"
+          fi
+        env:
+          PYTHONPATH: src
+
+      - name: Train (fails if MAPE is above MAX_MAPE)
+        env:
+          PYTHONPATH: src
+          MODEL_VERSION: retrain-${{ github.run_number }}
+          MAX_MAPE: "0.15"
+        run: python -m ibl_forecast.train
+
+      - name: Show metrics in the run summary
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          m = json.load(open("models/metadata.json"))["metrics"]
+          print("## Retrained model")
+          print(f"- MAPE: {m['mape']:.2%}")
+          print(f"- MAE: {m['mae']:.1f}")
+          print(f"- RMSE: {m['rmse']:.1f}")
+          print(f"- R2: {m['r2']:.3f}")
+          meta = json.load(open("models/metadata.json"))
+          print(f"- Data source: {meta['data_source']} ({meta['n_rows']} rows)")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: retrained-model-${{ github.run_number }}
+          path: models/
+          retention-days: 30
+
+      - name: Deploy the new model (start CD)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run cd.yml --ref main

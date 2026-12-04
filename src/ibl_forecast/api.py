@@ -9,6 +9,7 @@ from typing import Literal
 import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, Field
 
@@ -102,10 +103,16 @@ def _require_model(request: Request):
 
 
 def _predict(request: Request, items: list[PredictRequest]) -> list[float]:
-    model = _require_model(request)
+    _require_model(request)
+    return _run_prediction(request.app, items)
+
+
+def _run_prediction(application: FastAPI, items: list[PredictRequest]) -> list[float]:
+    """Shared by the REST API and the Gradio UI so both feed the same metrics."""
+    model = application.state.model
     frame = _to_frame(items)
     preds = [max(0.0, round(float(p), 1)) for p in model.predict(frame[FEATURES])]
-    drift: DriftMonitor = request.app.state.drift
+    drift: DriftMonitor = application.state.drift
     for it, p in zip(items, preds, strict=True):
         PREDICTIONS.labels(it.category, it.region).inc()
         PREDICTED_UNITS.labels(it.category).observe(p)
@@ -113,6 +120,19 @@ def _predict(request: Request, items: list[PredictRequest]) -> list[float]:
     for feature, score in scores.items():
         DRIFT.labels(feature).set(score)
     return preds
+
+
+def _ui_predict(payload: dict) -> tuple[float, str]:
+    """Called by the Gradio form. Returns (units, model_version)."""
+    if app.state.model is None:
+        raise RuntimeError("Model not loaded yet - try again in a moment")
+    units = _run_prediction(app, [PredictRequest(**payload)])[0]
+    return units, app.state.meta["version"]
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/ui")
 
 
 @app.get("/health")
@@ -145,3 +165,12 @@ def predict_batch(body: BatchRequest, request: Request):
 @app.get("/metrics")
 def metrics():
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+# Gradio web form, served by this same app on /ui (no extra container or port).
+os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
+import gradio as gr  # noqa: E402
+
+from .ui import build_ui  # noqa: E402
+
+app = gr.mount_gradio_app(app, build_ui(_ui_predict), path="/ui")

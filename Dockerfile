@@ -5,6 +5,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 COPY src ./src
+COPY data ./data
 ARG MODEL_VERSION=docker-build
 ARG GITHUB_SHA=local
 ENV PYTHONPATH=/app/src MODEL_VERSION=${MODEL_VERSION} GITHUB_SHA=${GITHUB_SHA} \

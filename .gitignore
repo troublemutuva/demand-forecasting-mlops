@@ -8,7 +8,8 @@ coverage.xml
 mlruns/
 models/*
 !models/.gitkeep
-data/
+data/*
+!data/.gitkeep
 *.tgz
 .terraform/
 *.tfstate*
